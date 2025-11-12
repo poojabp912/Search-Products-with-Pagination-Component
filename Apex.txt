@@ -1,0 +1,242 @@
+public with sharing class ProductController {
+    
+    @AuraEnabled(cacheable=false)
+    public static PaginatedResponse getProductsWithPdfThumbnails(
+        Integer pageNumber, 
+        Integer pageSize, 
+        String searchKey, 
+        String selectedPress,
+        String dimension1,
+        String dimension2,
+        String dimension3,
+        String tolerance1,
+        String tolerance2,
+        String tolerance3
+    ) {
+        // Validate inputs
+        if (pageNumber == null || pageNumber < 1) pageNumber = 1;
+        if (pageSize == null || pageSize < 1) pageSize = 50;
+        if (pageSize > 1000) pageSize = 1000;
+        
+        Integer offset = (pageNumber - 1) * pageSize;
+        
+        // Build WHERE clause
+        String whereClause = 'IsActive = true AND (ProductCode != NULL OR P_Series_No__c != NULL OR Q_Series_No__c != NULL)';
+        List<String> conditions = new List<String>();
+        
+        if (!String.isBlank(searchKey)) {
+            String searchTerm = '%' + searchKey + '%';
+            conditions.add('(ProductCode LIKE :searchTerm OR Description LIKE :searchTerm OR CHAR_WT_KG_MTR__c LIKE :searchTerm)');
+        }
+        
+        if (!String.isBlank(selectedPress)) {
+            String pressTerm = '%' + selectedPress + '%';
+            conditions.add('Available_Presses__c LIKE :pressTerm');
+        }
+        
+        if (!String.isBlank(dimension1)) {
+            String dim1Term = '%' + dimension1 + '%';
+            conditions.add('CHAR_DIMENSION1__c LIKE :dim1Term');
+        }
+        
+        if (!String.isBlank(dimension2)) {
+            String dim2Term = '%' + dimension2 + '%';
+            conditions.add('CHAR_DIMENSION2__c LIKE :dim2Term');
+        }
+        
+        if (!String.isBlank(dimension3)) {
+            String dim3Term = '%' + dimension3 + '%';
+            conditions.add('CHAR_DIMENSION3__c LIKE :dim3Term');
+        }
+        
+        // Tolerance filters
+        /* if (!String.isBlank(tolerance1)) { 
+String tol1Term = '%' + tolerance1 + '%';
+conditions.add('CHAR_TOLERANCE1__c LIKE :tol1Term');
+}
+if (!String.isBlank(tolerance2)) { 
+String tol2Term = '%' + tolerance2 + '%'; 
+conditions.add('CHAR_TOLERANCE2__c LIKE :tol2Term'); 
+}
+if (!String.isBlank(tolerance3)) { 
+String tol3Term = '%' + tolerance3 + '%';
+conditions.add('CHAR_TOLERANCE3__c LIKE :tol3Term');
+} */
+        
+        if (!conditions.isEmpty()) {
+            whereClause += ' AND ' + String.join(conditions, ' AND ');
+        }
+        
+        // COUNT query
+        Integer totalRecords = Database.countQuery('SELECT COUNT() FROM Product2 WHERE ' + whereClause);
+        String mainQuery = 'SELECT Id, Name, ProductCode, Description, CHAR_PERIMETER__c, CHAR_WT_KG_MTR__c, P_Series_No__c, ' +
+            'Available_Presses__c, CHAR_DIMENSION1__c, CHAR_DIMENSION2__c, CHAR_DIMENSION3__c, Q_Series_No__c ' +
+            'FROM Product2 ' +
+            'WHERE ' + whereClause + ' ' +
+            'ORDER BY ProductCode ' +
+            'LIMIT :pageSize OFFSET :offset';
+        
+        System.debug('MainQuery -> '+ mainQuery);
+        
+        // Query products with pagination
+        List<Product2> products = Database.query(
+            'SELECT Id, Name, ProductCode, Description, CHAR_PERIMETER__c, CHAR_WT_KG_MTR__c, P_Series_No__c, ' +
+            'Available_Presses__c, CHAR_DIMENSION1__c, CHAR_DIMENSION2__c, CHAR_DIMENSION3__c, Q_Series_No__c ' +
+            'FROM Product2 ' +
+            'WHERE ' + whereClause + ' ' +
+            'ORDER BY ProductCode ' +
+            'LIMIT :pageSize OFFSET :offset'
+        );
+        
+        // Get product Ids
+        Set<Id> productIds = new Set<Id>();
+        for (Product2 p : products) {
+            productIds.add(p.Id);
+        }
+        
+        // Query all PDF ContentDocumentLinks for these products
+        List<ContentDocumentLink> cdLinks = [
+            SELECT ContentDocumentId, ContentDocument.Title, ContentDocument.LatestPublishedVersionId, LinkedEntityId
+            FROM ContentDocumentLink
+            WHERE LinkedEntityId IN :productIds AND ContentDocument.FileExtension = 'pdf'
+        ];
+        
+        // Map productId -> highest priority ContentDocumentLink
+        Map<Id, ContentDocumentLink> productToPdfMap = new Map<Id, ContentDocumentLink>();
+        for (ContentDocumentLink cdl : cdLinks) {
+            String title = cdl.ContentDocument.Title;
+            Id prodId = cdl.LinkedEntityId;
+            
+            if (!productToPdfMap.containsKey(prodId)) {
+                productToPdfMap.put(prodId, cdl);
+            } else {
+                // Check priority: Final > P-Series > Q-Series
+                Integer existingPriority = getPriority(productToPdfMap.get(prodId).ContentDocument.Title.toLowerCase());
+             //   System.debug('existingPriority--> '+ existingPriority);
+                Integer newPriority = getPriority(title.toLowerCase());
+             //   System.debug('newPriority--> '+ newPriority);
+                if (newPriority < existingPriority) {
+                    productToPdfMap.put(prodId, cdl);
+                }
+            }
+        }
+        
+        // Build wrapper
+        List<ProductWrapper> wrappers = new List<ProductWrapper>();
+        for (Product2 prod : products) {
+            String thumbnailUrl = null;
+            String docName = null;
+            String sectionNumber = prod.ProductCode;
+            
+            if (productToPdfMap.containsKey(prod.Id)) {
+                ContentDocumentLink cdl = productToPdfMap.get(prod.Id);
+                docName = cdl.ContentDocument.Title;
+                thumbnailUrl = '/sfc/servlet.shepherd/version/renditionDownload' +
+                    '?rendition=THUMB720BY480&versionId=' + cdl.ContentDocument.LatestPublishedVersionId +
+                    '&operationContext=CHATTER&contentId=' + cdl.ContentDocument.Id;
+            }
+            
+            if (sectionNumber == null || String.isBlank(sectionNumber)) {
+                sectionNumber = (prod.P_Series_No__c != null) ? prod.P_Series_No__c : prod.Q_Series_No__c;
+            }
+            
+            System.debug('Section Number --> '+ sectionNumber);
+            
+            
+            wrappers.add(new ProductWrapper(
+                prod.Id,
+                docName,
+                thumbnailUrl,
+                prod.CHAR_WT_KG_MTR__c != null ? String.valueOf(prod.CHAR_WT_KG_MTR__c) : '',
+                prod.CHAR_PERIMETER__c,
+                sectionNumber,
+                prod.Description,
+                prod.Available_Presses__c,
+                prod.CHAR_DIMENSION1__c,
+                prod.CHAR_DIMENSION2__c,
+                prod.CHAR_DIMENSION3__c
+                // prod.CHAR_TOLERANCE1__c, 
+                // prod.CHAR_TOLERANCE2__c, 
+                // prod.CHAR_TOLERANCE3__c
+            ));
+        }
+        
+        return new PaginatedResponse(wrappers, totalRecords, pageNumber, pageSize);
+    }
+    
+    // Helper method to assign priority
+    private static Integer getPriority(String title) {
+       // System.debug('title--> ' + title);
+        if (title.contains('final')) return 1;
+        if (title.contains('p-series')) return 2;
+        if (title.contains('q-series')) return 3;
+        return 4;
+    }
+    
+    public class PaginatedResponse {
+        @AuraEnabled public List<ProductWrapper> records;
+        @AuraEnabled public Integer totalRecords;
+        @AuraEnabled public Integer pageNumber;
+        @AuraEnabled public Integer pageSize;
+        @AuraEnabled public Integer totalPages;
+        
+        public PaginatedResponse(List<ProductWrapper> records, Integer totalRecords, Integer pageNumber, Integer pageSize) {
+            this.records = records;
+            this.totalRecords = totalRecords;
+            this.pageNumber = pageNumber;
+            this.pageSize = pageSize;
+            this.totalPages = (Integer) Math.ceil((Decimal) totalRecords / pageSize);
+        }
+    }
+    
+    public class ProductWrapper {
+        @AuraEnabled public String productId;
+        @AuraEnabled public String productName;
+        @AuraEnabled public String thumbnailUrl;
+        @AuraEnabled public String weight;
+        @AuraEnabled public String perimeter;
+        @AuraEnabled public String ProductCode;
+        @AuraEnabled public String description;
+        @AuraEnabled public String presses;
+        @AuraEnabled public String dimension1;
+        @AuraEnabled public String dimension2;
+        @AuraEnabled public String dimension3;
+        @AuraEnabled public String tolerance1; 
+        @AuraEnabled public String tolerance2; 
+        @AuraEnabled public String tolerance3;
+        
+        public ProductWrapper(String Id, String name, String url, String weight, String perimeter, 
+                              String code, String description, String presses,
+                              String dim1, String dim2, String dim3) {
+                                  this.productId = Id;
+                                  this.productName = name;
+                                  this.thumbnailUrl = url;
+                                  this.weight = weight;
+                                  this.perimeter = perimeter;
+                                  this.ProductCode = code;
+                                  this.description = description;
+                                  this.presses = presses;
+                                  this.dimension1 = dim1;
+                                  this.dimension2 = dim2;
+                                  this.dimension3 = dim3;
+                                  System.debug('this.ProductCode--> ' + this.ProductCode);
+                                  // this.tolerance1 = tol1; 
+                                  // this.tolerance2 = tol2; 
+                                  // this.tolerance3 = tol3;
+                              }
+    }
+    
+    @AuraEnabled(cacheable=true)
+    public static List<String> getAvailablePresses() {
+        List<String> values = new List<String>();
+        try {
+            Schema.DescribeFieldResult fieldResult = Product2.Available_Presses__c.getDescribe();
+            for (Schema.PicklistEntry entry : fieldResult.getPicklistValues()) {
+                values.add(entry.getLabel());
+            }
+        } catch (Exception e) {
+            throw new AuraHandledException('Error fetching press options: ' + e.getMessage());
+        }
+        return values;
+    }
+}

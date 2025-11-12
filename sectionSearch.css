@@ -1,0 +1,38 @@
+/* Pagination Styles */
+.slds-pagination {
+    display: flex;
+    align-items: center;
+}
+
+.slds-pagination__item {
+    margin: 0 0.125rem;
+}
+
+.slds-pagination__item button {
+    min-width: 2rem;
+    height: 2rem;
+}
+
+/* Results count styling */
+.slds-text-body_regular {
+    color: #706e6b;
+    font-size: 0.875rem;
+}
+
+/* Page size selector */
+.slds-size_x-small {
+    width: 80px;
+}
+
+/* Responsive design for mobile */
+@media (max-width: 768px) {
+    .slds-grid_align-spread {
+        flex-direction: column;
+        gap: 1rem;
+    }
+    
+    .slds-pagination {
+        justify-content: center;
+        margin-top: 1rem;
+    }
+}

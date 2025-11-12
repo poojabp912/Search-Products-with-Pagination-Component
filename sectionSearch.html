@@ -1,0 +1,154 @@
+<template>
+    <lightning-card title="Products with Document Preview" icon-name="standard:product">
+        <div class="slds-p-around_medium">
+
+            <!-- 🔍 Search & Filter Section -->
+            <div class="slds-grid slds-wrap slds-grid_align-spread slds-m-bottom_medium">
+                <!-- Main Search -->
+                <div class="slds-col slds-size_1-of-2">
+                    <lightning-input type="search" label="Search"
+                        placeholder="Search by Section, Weight, or Description..." value={searchKey}
+                        onchange={handleSearchKeyChange}>
+                    </lightning-input>
+                </div>
+
+                <!-- Press Filter -->
+                <div class="slds-col slds-size_1-of-4">
+                    <lightning-combobox name="pressFilter" label="Filter by Press" value={selectedPress}
+                        placeholder="Select Press" options={pressOptions} onchange={handlePressChange}>
+                    </lightning-combobox>
+                </div>
+            </div>
+
+            <!-- 📐 Dimensions Search Section -->
+            <div class="slds-grid slds-wrap slds-gutters slds-m-bottom_medium">
+                <div class="slds-col slds-size_1-of-3">
+                    <div class="slds-text-heading_small slds-m-bottom_small"><strong>Dimensions</strong></div>
+                    <div class="slds-grid slds-wrap slds-gutters">
+                        <div class="slds-col slds-size_1-of-5">
+                            <lightning-input type="text" value={dimension1}
+                                onchange={handleDimension1Change}>
+                            </lightning-input>
+                        </div>
+                        <div class="slds-col slds-size_1-of-5">
+                            <lightning-input type="text" value={dimension2}
+                                onchange={handleDimension2Change}>
+                            </lightning-input>
+                        </div>
+                        <div class="slds-col slds-size_1-of-5">
+                            <lightning-input type="text" value={dimension3}
+                                onchange={handleDimension3Change}>
+                            </lightning-input>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="slds-col slds-size_1-of-3">
+                    <div class="slds-text-heading_small slds-m-bottom_small"><strong>Tolerance</strong></div>
+                    <div class="slds-grid slds-wrap slds-gutters">
+                        <div class="slds-col slds-size_1-of-5">
+                            <lightning-input type="text" value={tolerance1}
+                                onchange={handleTolerance1Change}>
+                            </lightning-input>
+                        </div>
+                        <div class="slds-col slds-size_1-of-5">
+                            <lightning-input type="text" value={tolerance2}
+                                onchange={handleTolerance2Change}>
+                            </lightning-input>
+                        </div>
+                        <div class="slds-col slds-size_1-of-5">
+                            <lightning-input type="text" value={tolerance3}
+                                onchange={handleTolerance3Change}>
+                            </lightning-input>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Clear Filters Button -->
+            <div class="slds-grid slds-grid_align-center slds-m-bottom_medium">
+                <lightning-button label="Clear All Filters" variant="neutral" 
+                                 onclick={handleClearFilters} class="slds-m-right_small">
+                </lightning-button>
+                <lightning-button label="Apply Filters" variant="brand" 
+                                 onclick={handleApplyFilters}>
+                </lightning-button>
+            </div>
+
+            <!-- 🧾 Product Table -->
+            <template if:true={products.length}>
+                <table class="slds-table slds-table_cell-buffer slds-table_col-bordered slds-table_bordered slds-table_fixed-layout">
+                    <thead class="slds-border_bottom">
+                        <tr class="slds-line-height_reset">
+                            <th scope="col" style="width: 12%;">
+                                <div class="slds-truncate" title="Section">Section</div>
+                            </th>
+                            <th scope="col" style="width: 8%;">
+                                <div class="slds-truncate" title="Weight">Weight</div>
+                            </th>
+                            <th scope="col" style="width: 10%;">
+                                <div class="slds-truncate" title="Perimeter">Perimeter</div>
+                            </th>
+                            <th scope="col" style="width: 32%;">
+                                <div class="slds-truncate" title="Description">Description</div>
+                            </th>
+                            <th scope="col" style="width: 10%;">
+                                <div class="slds-truncate" title="Available Presses">Available Presses</div>
+                            </th>
+                            <th scope="col" style="width: 25%;">
+                                <div class="slds-truncate" title="Preview">Preview</div>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <template for:each={products} for:item="product">
+                            <tr key={product.ProductCode}>
+                                <td>
+                                    <a href={product.recordUrl} data-id={product.productId} class="product-code-link"
+                                        onclick={handleNavigation}>
+                                        {product.ProductCode}
+                                    </a>
+                                </td>
+                                <td>{product.weight}</td>
+                                <td>{product.perimeter}</td>
+                                <td>{product.productName}</td>
+                                <td>{product.presses}</td>
+                                <td>
+                                    <template if:true={product.thumbnailUrl}>
+                                        <img src={product.thumbnailUrl} alt="Preview" style="max-width: 120px; border-radius: 4px;" />
+                                    </template>
+                                    <template if:false={product.thumbnailUrl}>
+                                        <span>No preview</span>
+                                    </template>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </template>
+
+            <template if:false={products.length}>
+                <p class="slds-text-body_regular slds-p-around_medium">
+                    No products found.
+                </p>
+            </template>
+
+            <!-- 📄 Pagination Controls -->
+            <div class="slds-grid slds-grid_align-spread slds-m-top_medium slds-p-around_x-small">
+                <div class="slds-text-body_small">{recordInfo}</div>
+                <div>
+                    <lightning-button label="Previous" onclick={handlePreviousPage} disabled={isFirstPage}>
+                    </lightning-button>
+                    <lightning-button label="Next" onclick={handleNextPage} disabled={isLastPage}
+                        class="slds-m-left_small"></lightning-button>
+                </div>
+                <div>
+                    <lightning-combobox label="Page Size" value={pageSize} options={pageSizeOptions}
+                        onchange={handlePageSizeChange}>
+                    </lightning-combobox>
+                </div>
+            </div>
+
+        </div>
+    </lightning-card>
+</template>
